@@ -346,22 +346,30 @@ export default function RunMatch() {
 
     setIsPausing(true);
     try {
-      const { data: isSuccess, error } = await supabase.rpc('pause_runner_profile', {
+      const { data: resultStatus, error } = await supabase.rpc('pause_runner_profile', {
         input_code: pauseCode.trim(),
         input_phone: pausePhone.trim(),
       });
 
-      if (!error && isSuccess) {
+      if (error) {
+        console.error('휴면 처리 RPC 오류:', error);
+        alert(`처리 중 오류가 발생했습니다: ${error.message}`);
+        return;
+      }
+
+      if (resultStatus === 'SUCCESS') {
         alert(`회원번호 #${pauseCode.replace(/^#/, '')}님의 상태가 '휴면/중단'으로 변경되었습니다.\n더 이상 프로필이 추천되지 않습니다.`);
         setShowPauseModal(false);
         setPauseCode('');
         setPausePhone('');
         fetchAnonymousPool();
+      } else if (resultStatus === 'ALREADY_PAUSED') {
+        alert(`회원번호 #${pauseCode.replace(/^#/, '')}님은 이미 '휴면/중단' 상태입니다.`);
       } else {
-        alert('일치하는 활성 회원 정보를 찾을 수 없거나 이미 휴면 상태입니다.\n회원번호와 휴대폰 번호를 다시 확인해 주세요.');
+        alert('회원번호 또는 휴대폰 번호가 일치하는 신청 내역이 없습니다.\n(샘플 번호가 아닌 실제 등록 시 발급받은 번호인지 확인해 주세요.)');
       }
     } catch (err) {
-      alert('처리 중 오류가 발생했습니다.');
+      alert('네트워크 오류가 발생했습니다.');
     } finally {
       setIsPausing(false);
     }
