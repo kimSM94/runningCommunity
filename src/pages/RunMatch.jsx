@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 
 // ⚠️ 실제 운영하실 카카오톡 오픈채팅 URL로 교체해 주세요
-const KAKAO_OPENCHAT_URL = 'https://open.kakao.com/o/본인오픈채팅코드';
+const KAKAO_OPENCHAT_URL = 'https://open.kakao.com/o/sKI8yq1i';
 
 const PERSONALITY_OPTIONS = ['활발한', '다정한', '유머러스한', '섬세한', '진지한', '책임감 있는', '즉흥적인', '차분한', '긍정적인', '계획적인'];
 const RELIGION_OPTIONS = ['무교', '기독교', '천주교', '불교', '기타'];
