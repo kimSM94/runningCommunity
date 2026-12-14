@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 
-const KAKAO_OPENCHAT_URL = 'https://open.kakao.com/o/sd2MQzYd';
+const KAKAO_OPENCHAT_URL = 'https://open.kakao.com/o/sKI8yq1i';
 
 const FALLBACK_PREVIEW = [
   { id: 'p1', member_code: '7194', gender: '여성', age: 28, region: '서울 성동구', course: '서울숲 · 뚝섬한강', pace: "5'40\"", mbti: 'ENFP', personality: ['활발한', '다정한', '유머러스한'], verified: true },

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 
-const KAKAO_OPENCHAT_URL = 'https://open.kakao.com/o/sd2MQzYd';
+const KAKAO_OPENCHAT_URL = 'https://open.kakao.com/o/sKI8yq1i';
 
 const PERSONALITY_OPTIONS = ['활발한', '다정한', '유머러스한', '섬세한', '진지한', '책임감 있는', '즉흥적인', '차분한', '긍정적인', '계획적인'];
 const RELIGION_OPTIONS = ['무교', '기독교', '천주교', '불교', '기타'];
