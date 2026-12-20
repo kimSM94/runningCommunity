@@ -43,8 +43,9 @@ export default function RunMatch() {
   const [agreePrivacy, setAgreePrivacy] = useState(false);
   const [agreeThirdParty, setAgreeThirdParty] = useState(false);
 
-  // 셀프 휴면/중단 모달 상태
+ // 셀프 휴면/재개 모달 상태 ('PAUSE' | 'RESUME')
   const [showPauseModal, setShowPauseModal] = useState(false);
+  const [manageMode, setManageMode] = useState('PAUSE');
   const [pauseCode, setPauseCode] = useState('');
   const [pausePhone, setPausePhone] = useState('');
   const [isPausing, setIsPausing] = useState(false);
@@ -336,8 +337,8 @@ export default function RunMatch() {
     window.open(KAKAO_OPENCHAT_URL, '_blank', 'noopener,noreferrer');
   };
 
-  // 셀프 매칭 중단(휴면) 처리
-  const handleSelfPause = async (e) => {
+  // 셀프 매칭 중단(휴면) / 재개 통합 처리
+  const handleSelfManage = async (e) => {
     e.preventDefault();
     if (!pauseCode.trim() || pausePhone.replace(/\D/g, '').length < 10) {
       alert('회원번호(4자리)와 등록하신 휴대폰 번호를 정확히 입력해 주세요.');
@@ -345,28 +346,46 @@ export default function RunMatch() {
     }
 
     setIsPausing(true);
+    const rpcName = manageMode === 'PAUSE' ? 'pause_runner_profile' : 'resume_runner_profile';
+
     try {
-      const { data: resultStatus, error } = await supabase.rpc('pause_runner_profile', {
+      const { data: resultStatus, error } = await supabase.rpc(rpcName, {
         input_code: pauseCode.trim(),
         input_phone: pausePhone.trim(),
       });
 
       if (error) {
-        console.error('휴면 처리 RPC 오류:', error);
+        console.error(`${rpcName} RPC 오류:`, error);
         alert(`처리 중 오류가 발생했습니다: ${error.message}`);
         return;
       }
 
-      if (resultStatus === 'SUCCESS') {
-        alert(`회원번호 #${pauseCode.replace(/^#/, '')}님의 상태가 '휴면/중단'으로 변경되었습니다.\n더 이상 프로필이 추천되지 않습니다.`);
-        setShowPauseModal(false);
-        setPauseCode('');
-        setPausePhone('');
-        fetchAnonymousPool();
-      } else if (resultStatus === 'ALREADY_PAUSED') {
-        alert(`회원번호 #${pauseCode.replace(/^#/, '')}님은 이미 '휴면/중단' 상태입니다.`);
+      const displayCode = pauseCode.replace(/^#/, '');
+
+      if (manageMode === 'PAUSE') {
+        if (resultStatus === 'SUCCESS') {
+          alert(`회원번호 #${displayCode}님의 상태가 '휴면/중단'으로 변경되었습니다.\n더 이상 프로필이 추천되지 않습니다.`);
+          setShowPauseModal(false);
+          setPauseCode('');
+          setPausePhone('');
+          fetchAnonymousPool();
+        } else if (resultStatus === 'ALREADY_PAUSED') {
+          alert(`회원번호 #${displayCode}님은 이미 '휴면/중단' 상태입니다.`);
+        } else {
+          alert('회원번호 또는 휴대폰 번호가 일치하는 신청 내역이 없습니다.');
+        }
       } else {
-        alert('회원번호 또는 휴대폰 번호가 일치하는 신청 내역이 없습니다.\n(샘플 번호가 아닌 실제 등록 시 발급받은 번호인지 확인해 주세요.)');
+        if (resultStatus === 'SUCCESS') {
+          alert(`회원번호 #${displayCode}님의 매칭이 다시 활성화되었습니다!\n매니저가 확인 후 순차적으로 프로필을 전달해 드립니다.`);
+          setShowPauseModal(false);
+          setPauseCode('');
+          setPausePhone('');
+          fetchAnonymousPool();
+        } else if (resultStatus === 'ALREADY_ACTIVE') {
+          alert(`회원번호 #${displayCode}님은 이미 매칭 대기(활성) 상태입니다.`);
+        } else {
+          alert('회원번호 또는 휴대폰 번호가 일치하는 신청 내역이 없습니다.');
+        }
       }
     } catch (err) {
       alert('네트워크 오류가 발생했습니다.');
@@ -499,10 +518,13 @@ export default function RunMatch() {
             <span>이미 신청하신 기존 회원이신가요?</span>
             <button
               type="button"
-              onClick={() => setShowPauseModal(true)}
+              onClick={() => {
+                setManageMode('PAUSE');
+                setShowPauseModal(true);
+              }}
               className="font-semibold text-[#52525B] underline underline-offset-4 hover:text-[#18181B]"
             >
-              매칭 일시 중단 / 휴면 신청
+              매칭 중단 / 다시 시작
             </button>
           </footer>
 
@@ -524,14 +546,14 @@ export default function RunMatch() {
         {/* ================================================================= */}
         {/* 셀프 매칭 중단(휴면) 모달                                         */}
         {/* ================================================================= */}
-        {showPauseModal && (
+{showPauseModal && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-5">
             <form
-              onSubmit={handleSelfPause}
+              onSubmit={handleSelfManage}
               className="bg-white w-full max-w-sm rounded-2xl p-6 space-y-4 shadow-xl"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-[#18181B]">매칭 일시 중단 / 휴면 신청</h3>
+                <h3 className="text-base font-bold text-[#18181B]">내 매칭 상태 관리</h3>
                 <button
                   type="button"
                   onClick={() => setShowPauseModal(false)}
@@ -540,9 +562,39 @@ export default function RunMatch() {
                   ✕
                 </button>
               </div>
+
+              {/* 탭 전환: 휴면 vs 재개 */}
+              <div className="grid grid-cols-2 gap-1.5 bg-[#FAF9F6] p-1 rounded-xl border border-[#E6E4DD]">
+                <button
+                  type="button"
+                  onClick={() => setManageMode('PAUSE')}
+                  className={`py-2 rounded-lg text-xs font-bold transition-colors ${
+                    manageMode === 'PAUSE'
+                      ? 'bg-[#18181B] text-white shadow-sm'
+                      : 'text-[#71717A] hover:text-[#18181B]'
+                  }`}
+                >
+                  일시 중단 (휴면)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManageMode('RESUME')}
+                  className={`py-2 rounded-lg text-xs font-bold transition-colors ${
+                    manageMode === 'RESUME'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-[#71717A] hover:text-[#18181B]'
+                  }`}
+                >
+                  매칭 다시 시작
+                </button>
+              </div>
+
               <p className="text-xs text-[#52525B] leading-relaxed">
-                연애가 시작되었거나 잠시 소개팅을 쉬고 싶으신 경우, 발급받으신 <strong>회원번호</strong>와 <strong>휴대폰 번호</strong>를 입력하시면 즉시 비활성(휴면) 처리됩니다.
+                {manageMode === 'PAUSE'
+                  ? '잠시 소개팅을 쉬고 싶으신 경우, 회원번호와 휴대폰 번호를 입력하시면 즉시 휴면 처리되어 공개 풀에서 제외됩니다.'
+                  : '휴면 상태였던 기존 회원님은 회원번호와 휴대폰 번호를 입력하시면 즉시 매칭 대기 상태로 복구됩니다.'}
               </p>
+
               <div className="space-y-2.5">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#52525B] mb-1">회원번호 (4자리)</label>
@@ -570,6 +622,7 @@ export default function RunMatch() {
                   />
                 </div>
               </div>
+
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
@@ -581,9 +634,17 @@ export default function RunMatch() {
                 <button
                   type="submit"
                   disabled={isPausing}
-                  className="flex-1 py-3 bg-[#18181B] text-white text-xs font-bold rounded-xl hover:bg-neutral-800"
+                  className={`flex-1 py-3 text-white text-xs font-bold rounded-xl transition-colors ${
+                    manageMode === 'PAUSE'
+                      ? 'bg-[#18181B] hover:bg-neutral-800'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
                 >
-                  {isPausing ? '처리 중...' : '휴면 전환하기'}
+                  {isPausing
+                    ? '처리 중...'
+                    : manageMode === 'PAUSE'
+                    ? '휴면 전환하기'
+                    : '매칭 재개하기'}
                 </button>
               </div>
             </form>
