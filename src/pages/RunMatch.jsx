@@ -10,15 +10,6 @@ const RELIGION_OPTIONS = ['무교', '기독교', '천주교', '불교', '기타'
 const SMOKING_OPTIONS = ['비흡연', '전자담배', '흡연'];
 const TATTOO_OPTIONS = ['없음', '작은 레터링/미니타투', '있음'];
 
-const FALLBACK_POOL = [
-  { id: 's1', member_code: '7194', gender: '여성', age: 28, region: '서울 성동구', course: '서울숲 · 뚝섬한강', pace: "5'40\"", mbti: 'ENFP', personality: ['활발한', '다정한', '유머러스한'], verified: true },
-  { id: 's2', member_code: '3312', gender: '남성', age: 31, region: '서울 서초구', course: '반포한강 · 양재천', pace: "4'50\"", mbti: 'ISTJ', personality: ['진지한', '책임감 있는', '섬세한'], verified: true },
-  { id: 's3', member_code: '5028', gender: '여성', age: 26, region: '서울 송파구', course: '석촌호수 · 올림픽공원', pace: "6'10\"", mbti: 'ISFP', personality: ['차분한', '긍정적인', '다정한'], verified: false },
-  { id: 's4', member_code: '8461', gender: '남성', age: 33, region: '서울 마포구', course: '망원한강 · 여의도', pace: "5'15\"", mbti: 'ENFJ', personality: ['다정한', '책임감 있는', '긍정적인'], verified: true },
-  { id: 's5', member_code: '1925', gender: '여성', age: 30, region: '서울 강남구', course: '탄천 · 잠실한강', pace: "5'25\"", mbti: 'INFJ', personality: ['섬세한', '차분한', '진지한'], verified: true },
-  { id: 's6', member_code: '6307', gender: '남성', age: 29, region: '서울 용산구', course: '이촌한강 · 남산', pace: "5'05\"", mbti: 'ENTP', personality: ['유머러스한', '활발한', '즉흥적인'], verified: false }
-];
-
 const formatPhoneNumber = (value) => {
   const nums = value.replace(/\D/g, '').slice(0, 11);
   if (nums.length <= 3) return nums;
@@ -30,6 +21,7 @@ export default function RunMatch() {
   const navigate = useNavigate();
 
   const [anonymousPool, setAnonymousPool] = useState([]);
+  const [poolLoading, setPoolLoading] = useState(true);
   const [submittedCode, setSubmittedCode] = useState(null);
 
   // 3단계 신청 모달 상태
@@ -42,8 +34,9 @@ export default function RunMatch() {
   // 필수 약관 동의 상태 (Step 3)
   const [agreePrivacy, setAgreePrivacy] = useState(false);
   const [agreeThirdParty, setAgreeThirdParty] = useState(false);
+  const [agreeInstagram, setAgreeInstagram] = useState(false);
 
- // 셀프 휴면/재개 모달 상태 ('PAUSE' | 'RESUME')
+  // 셀프 휴면/재개 모달 상태 ('PAUSE' | 'RESUME')
   const [showPauseModal, setShowPauseModal] = useState(false);
   const [manageMode, setManageMode] = useState('PAUSE');
   const [pauseCode, setPauseCode] = useState('');
@@ -59,11 +52,11 @@ export default function RunMatch() {
     kakao_id: '',
     age: '',
     gender: '남성',
-    region: '서울 광진구',
-    course: '뚝섬한강 · 서울숲',
-    pace: "5'30\"",
-    weekly_km: 20,
-    mbti: 'ENFJ',
+    region: '',
+    course: '',
+    pace: '',
+    weekly_km: '',
+    mbti: '',
     personality: [],
     religion: '무교',
     smoking: '비흡연',
@@ -79,19 +72,27 @@ export default function RunMatch() {
     ideal_description: ''
   });
 
+  // 실제 DB(public_runner_pool) 데이터만 조회
   const fetchAnonymousPool = async () => {
-    const { data, error } = await supabase
-      .from('public_runner_pool')
-      .select('id, member_code, gender, age, region, course, pace, mbti, personality, verified')
-      .order('created_at', { ascending: false })
-      .limit(12);
+    setPoolLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('public_runner_pool')
+        .select('id, member_code, gender, age, region, course, pace, mbti, personality, verified')
+        .order('created_at', { ascending: false })
+        .limit(20);
 
-    const realData = (!error && data) ? data : [];
-    const existingCodes = new Set(realData.map(item => item.member_code));
-    const fillers = FALLBACK_POOL.filter(sample => !existingCodes.has(sample.member_code));
-
-    const combined = [...realData, ...fillers].slice(0, Math.max(6, realData.length));
-    setAnonymousPool(combined);
+      if (!error && data) {
+        setAnonymousPool(data);
+      } else {
+        setAnonymousPool([]);
+      }
+    } catch (err) {
+      console.error('러너 풀 조회 오류:', err);
+      setAnonymousPool([]);
+    } finally {
+      setPoolLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -107,7 +108,7 @@ export default function RunMatch() {
         .eq('member_code', candidate)
         .maybeSingle();
 
-      if (!data && !FALLBACK_POOL.some(s => s.member_code === candidate)) {
+      if (!data) {
         return candidate;
       }
     }
@@ -175,25 +176,29 @@ export default function RunMatch() {
 
   const handleNextStep = async () => {
     if (registerStep === 1) {
-      if (!photoPreviews[0] || !photoPreviews[1]) {
-        alert('매칭 주선 시 상대방에게만 전달할 사진 2장을 모두 등록해 주세요.');
-        return;
-      }
       const purePhoneDigits = formData.phone.replace(/\D/g, '');
       if (purePhoneDigits.length < 10 || !purePhoneDigits.startsWith('01')) {
         alert('연락받으실 휴대폰 번호(010-0000-0000)를 정확히 입력해 주세요.');
         return;
       }
-      if (!formData.nickname.trim() || !formData.age) {
-        alert('닉네임과 나이를 모두 입력해 주세요.');
+      if (!photoPreviews[0] || !photoPreviews[1]) {
+        alert('프로필 사진 2장을 모두 등록해 주세요.');
         return;
       }
-      if (formData.personality.length !== 3) {
-        alert('내 성격을 정확히 3가지 선택해 주세요.');
+      if (!formData.nickname.trim()) {
+        alert('닉네임(또는 이름)을 입력해 주세요.');
+        return;
+      }
+      if (!formData.age) {
+        alert('나이를 입력해 주세요.');
+        return;
+      }
+      if (formData.personality.length < 1) {
+        alert('내 성격 키워드를 최소 1개 이상 선택해 주세요. (최대 3개)');
         return;
       }
       if (!formData.bio.trim()) {
-        alert('자기소개를 작성해 주세요.');
+        alert('자기소개를 입력해 주세요.');
         return;
       }
 
@@ -218,8 +223,12 @@ export default function RunMatch() {
 
       setRegisterStep(2);
     } else if (registerStep === 2) {
-      if (!formData.ideal_birth_year.trim() || !formData.ideal_description.trim()) {
-        alert('희망 출생연도와 원하는 상대방 설명을 입력해 주세요.');
+      if (!formData.ideal_birth_year.trim()) {
+        alert('희망 출생연도를 입력해 주세요.\n(예: 94, 93년생~99년생 또는 무관)');
+        return;
+      }
+      if (!formData.ideal_description.trim()) {
+        alert('어떤 사람을 원하시나요?(자유 서술) 항목을 입력해 주세요.');
         return;
       }
       setRegisterStep(3);
@@ -227,8 +236,16 @@ export default function RunMatch() {
   };
 
   const handleFinalSubmit = async () => {
-    if (!agreePrivacy || !agreeThirdParty) {
-      alert('개인정보 수집·이용 및 매칭 상대방 프로필 제공에 모두 동의해 주세요.');
+    if (!agreePrivacy) {
+      alert('[필수] 개인정보 수집 및 이용 동의에 체크해 주세요.');
+      return;
+    }
+    if (!agreeThirdParty) {
+      alert('[필수] 매칭 상대방 프로필 정보 및 사진 제공 동의에 체크해 주세요.');
+      return;
+    }
+    if (!agreeInstagram) {
+      alert('[필수] 인스타그램 소개 업로드(얼굴 모자이크 처리 조건) 동의에 체크해 주세요.');
       return;
     }
 
@@ -279,32 +296,32 @@ export default function RunMatch() {
         .from('runner_profiles')
         .insert([{
           member_code: newMemberCode,
-          name: formData.nickname,
-          nickname: formData.nickname,
+          name: formData.nickname.trim(),
+          nickname: formData.nickname.trim(),
           phone: formData.phone,
-          kakao_id: formData.kakao_id,
+          kakao_id: formData.kakao_id.trim(),
           age: parseInt(formData.age, 10),
           gender: formData.gender,
-          region: formData.region,
-          course: formData.course,
-          pace: formData.pace,
+          region: formData.region.trim() || '미입력',
+          course: formData.course.trim() || '미입력',
+          pace: formData.pace.trim() || '미입력',
           weekly_km: parseInt(formData.weekly_km, 10) || 0,
-          mbti: formData.mbti.toUpperCase(),
+          mbti: formData.mbti.trim().toUpperCase(),
           personality: formData.personality,
           religion: formData.religion,
           smoking: formData.smoking,
           tattoo: formData.tattoo,
           avoid_affiliation: formData.avoid_affiliation.trim(),
-          bio: formData.bio,
+          bio: formData.bio.trim(),
           verified: formData.verified,
           image_url: uploadedUrls[0],
           image_url_2: uploadedUrls[1],
-          ideal_birth_year: formData.ideal_birth_year,
-          ideal_mbti: formData.ideal_mbti.toUpperCase(),
-          ideal_job: formData.ideal_job,
-          ideal_region: formData.ideal_region,
+          ideal_birth_year: formData.ideal_birth_year.trim(),
+          ideal_mbti: formData.ideal_mbti.trim().toUpperCase(),
+          ideal_job: formData.ideal_job.trim(),
+          ideal_region: formData.ideal_region.trim(),
           ideal_personality: formData.ideal_personality,
-          ideal_description: formData.ideal_description,
+          ideal_description: formData.ideal_description.trim(),
           match_status: '심사/매칭대기'
         }]);
 
@@ -314,6 +331,7 @@ export default function RunMatch() {
       setRegisterStep(1);
       setAgreePrivacy(false);
       setAgreeThirdParty(false);
+      setAgreeInstagram(false);
       setSubmittedCode(newMemberCode);
       fetchAnonymousPool();
     } catch (err) {
@@ -333,15 +351,19 @@ export default function RunMatch() {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(copyMsg).catch(() => {});
     }
-    alert(`문의 문구가 복사되었습니다!\n채팅방에 바로 붙여넣기(Ctrl+V / 길게 눌러 붙여넣기) 해주세요.\n\n"${copyMsg}"`);
+    alert(`문의 문구가 복사되었습니다!\n채팅방에 바로 붙여넣기 해주세요.\n\n"${copyMsg}"`);
     window.open(KAKAO_OPENCHAT_URL, '_blank', 'noopener,noreferrer');
   };
 
   // 셀프 매칭 중단(휴면) / 재개 통합 처리
   const handleSelfManage = async (e) => {
     e.preventDefault();
-    if (!pauseCode.trim() || pausePhone.replace(/\D/g, '').length < 10) {
-      alert('회원번호(4자리)와 등록하신 휴대폰 번호를 정확히 입력해 주세요.');
+    if (!pauseCode.trim()) {
+      alert('회원번호(4자리)를 입력해 주세요.');
+      return;
+    }
+    if (pausePhone.replace(/\D/g, '').length < 10) {
+      alert('등록하신 휴대폰 번호를 정확히 입력해 주세요.');
       return;
     }
 
@@ -393,6 +415,8 @@ export default function RunMatch() {
       setIsPausing(false);
     }
   };
+
+  const allAgreed = agreePrivacy && agreeThirdParty && agreeInstagram;
 
   return (
     <div className="min-h-screen bg-[#F5F4F0] text-[#18181B] font-sans">
@@ -463,57 +487,75 @@ export default function RunMatch() {
             </section>
           )}
 
-          {/* 2. 현재 매칭 가능한 러너 풀 (일부 공개) */}
+          {/* 2. 현재 매칭 가능한 러너 풀 (실제 DB 데이터만 표시) */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-[#18181B]">현재 매칭 가능한 러너 풀 (일부 공개)</h3>
+                <h3 className="text-sm font-bold text-[#18181B]">현재 매칭 가능한 러너 풀</h3>
                 <p className="text-[11px] text-[#71717A]">마음에 드는 회원번호(#)를 기억해 두셨다가 카톡으로 말씀해 주세요</p>
               </div>
+              {!poolLoading && (
+                <span className="text-[11px] font-mono font-bold text-[#52525B] bg-white border border-[#E6E4DD] px-2 py-0.5 rounded-full">
+                  총 {anonymousPool.length}명
+                </span>
+              )}
             </div>
 
-            <div className="space-y-2.5">
-              {anonymousPool.map((item, idx) => (
-                <div key={item.id || idx} className="p-4 border border-[#E6E4DD] rounded-2xl bg-white space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono font-black bg-[#18181B] text-white px-2 py-0.5 rounded">
-                        #{item.member_code || '0000'}
-                      </span>
-                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded ${
-                        item.gender === '여성' ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'
-                      }`}>
-                        {item.gender} · {item.age}세
-                      </span>
-                      <span className="text-xs font-semibold text-[#27272A]">{item.region}</span>
+            {poolLoading ? (
+              <div className="p-8 text-center bg-white border border-[#E6E4DD] rounded-2xl text-xs text-[#71717A]">
+                러너 풀을 불러오는 중...
+              </div>
+            ) : anonymousPool.length === 0 ? (
+              <div className="p-8 text-center bg-white border border-dashed border-[#D4D4D8] rounded-2xl space-y-2">
+                <p className="text-sm font-bold text-[#18181B]">아직 등록된 대기 러너가 없습니다</p>
+                <p className="text-xs text-[#71717A]">
+                  지금 프로필을 등록하시면 첫 번째 매칭 후보로 우선 연결해 드립니다!
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {anonymousPool.map((item) => (
+                  <div key={item.id} className="p-4 border border-[#E6E4DD] rounded-2xl bg-white space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-black bg-[#18181B] text-white px-2 py-0.5 rounded">
+                          #{item.member_code || '0000'}
+                        </span>
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                          item.gender === '여성' ? 'bg-rose-50 text-rose-700' : 'bg-sky-50 text-sky-700'
+                        }`}>
+                          {item.gender} · {item.age}세
+                        </span>
+                        <span className="text-xs font-semibold text-[#27272A]">{item.region}</span>
+                      </div>
+                      {item.verified && (
+                        <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                          GPS 인증
+                        </span>
+                      )}
                     </div>
-                    {item.verified && (
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                        GPS 인증
-                      </span>
+
+                    <div className="flex items-center justify-between text-xs text-[#52525B]">
+                      <span>주력 코스 · <strong className="text-[#18181B]">{item.course}</strong></span>
+                      <span className="font-mono font-bold text-[#18181B]">{item.pace} / {item.mbti}</span>
+                    </div>
+
+                    {item.personality && item.personality.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {item.personality.map((p, i) => (
+                          <span key={i} className="text-[11px] bg-[#FAF9F6] border border-[#E6E4DD] text-[#52525B] px-2 py-0.5 rounded">
+                            #{p}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
-
-                  <div className="flex items-center justify-between text-xs text-[#52525B]">
-                    <span>주력 코스 · <strong className="text-[#18181B]">{item.course}</strong></span>
-                    <span className="font-mono font-bold text-[#18181B]">{item.pace} / {item.mbti}</span>
-                  </div>
-
-                  {item.personality && item.personality.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {item.personality.map((p, i) => (
-                        <span key={i} className="text-[11px] bg-[#FAF9F6] border border-[#E6E4DD] text-[#52525B] px-2 py-0.5 rounded">
-                          #{p}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
 
-          {/* 하단 셀프 휴면 / 매칭 중단 신청 안내 */}
+          {/* 하단 셀프 휴면 / 매칭 재개 신청 안내 */}
           <footer className="pt-4 border-t border-[#E6E4DD] flex items-center justify-between text-[11px] text-[#71717A]">
             <span>이미 신청하신 기존 회원이신가요?</span>
             <button
@@ -544,9 +586,9 @@ export default function RunMatch() {
         </div>
 
         {/* ================================================================= */}
-        {/* 셀프 매칭 중단(휴면) 모달                                         */}
+        {/* 셀프 매칭 중단(휴면) / 재개 통합 모달                              */}
         {/* ================================================================= */}
-{showPauseModal && (
+        {showPauseModal && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-5">
             <form
               onSubmit={handleSelfManage}
@@ -563,7 +605,6 @@ export default function RunMatch() {
                 </button>
               </div>
 
-              {/* 탭 전환: 휴면 vs 재개 */}
               <div className="grid grid-cols-2 gap-1.5 bg-[#FAF9F6] p-1 rounded-xl border border-[#E6E4DD]">
                 <button
                   type="button"
@@ -761,7 +802,7 @@ export default function RunMatch() {
                         <label className="block text-[11px] font-semibold text-[#52525B] mb-1">카카오톡 ID (선택)</label>
                         <input 
                           type="text" 
-                          placeholder="카톡 ID (있을 경우)"
+                          placeholder="예: kakao_id (있을 경우)"
                           value={formData.kakao_id}
                           onChange={e => setFormData({...formData, kakao_id: e.target.value})}
                           className="w-full border border-[#D4D4D8] rounded-lg px-3 py-2 text-sm"
@@ -775,7 +816,7 @@ export default function RunMatch() {
                         <input 
                           type="number" 
                           required
-                          placeholder="32"
+                          placeholder="예: 32"
                           value={formData.age}
                           onChange={e => setFormData({...formData, age: e.target.value})}
                           className="w-full border border-[#D4D4D8] rounded-lg px-3 py-2 text-sm"
@@ -797,6 +838,7 @@ export default function RunMatch() {
                         <input 
                           type="text" 
                           maxLength={4}
+                          placeholder="예: ENFJ"
                           value={formData.mbti}
                           onChange={e => setFormData({...formData, mbti: e.target.value})}
                           className="w-full border border-[#D4D4D8] rounded-lg px-3 py-2 text-sm uppercase"
@@ -809,6 +851,7 @@ export default function RunMatch() {
                         <label className="block text-[11px] font-semibold text-[#71717A] mb-1">거주/활동 지역</label>
                         <input 
                           type="text" 
+                          placeholder="예: 서울 광진구"
                           value={formData.region}
                           onChange={e => setFormData({...formData, region: e.target.value})}
                           className="w-full border border-[#D4D4D8] rounded-lg px-3 py-2 text-sm"
@@ -818,6 +861,7 @@ export default function RunMatch() {
                         <label className="block text-[11px] font-semibold text-[#71717A] mb-1">주력 러닝 코스</label>
                         <input 
                           type="text" 
+                          placeholder="예: 뚝섬한강 · 서울숲"
                           value={formData.course}
                           onChange={e => setFormData({...formData, course: e.target.value})}
                           className="w-full border border-[#D4D4D8] rounded-lg px-3 py-2 text-sm"
@@ -839,6 +883,7 @@ export default function RunMatch() {
                           <label className="block text-[10px] text-[#71717A] mb-1">평균 페이스</label>
                           <input 
                             type="text" 
+                            placeholder={`예: 5'30"`}
                             value={formData.pace}
                             onChange={e => setFormData({...formData, pace: e.target.value})}
                             className="w-full bg-white border border-[#D4D4D8] rounded-lg px-2.5 py-1.5 text-xs font-mono"
@@ -848,6 +893,7 @@ export default function RunMatch() {
                           <label className="block text-[10px] text-[#71717A] mb-1">주간 거리(km)</label>
                           <input 
                             type="number" 
+                            placeholder="예: 20"
                             value={formData.weekly_km}
                             onChange={e => setFormData({...formData, weekly_km: e.target.value})}
                             className="w-full bg-white border border-[#D4D4D8] rounded-lg px-2.5 py-1.5 text-xs font-mono"
@@ -862,7 +908,7 @@ export default function RunMatch() {
 
                     <div>
                       <div className="flex justify-between items-center mb-1.5">
-                        <label className="text-xs font-bold text-[#18181B]">내 성격 키워드 (정확히 3개) *</label>
+                        <label className="text-xs font-bold text-[#18181B]">내 성격 키워드 (최소 1개 ~ 최대 3개) *</label>
                         <span className="text-[11px] font-mono font-semibold text-[#71717A]">
                           {formData.personality.length} / 3
                         </span>
@@ -981,7 +1027,7 @@ export default function RunMatch() {
                         <label className="block text-[11px] font-semibold text-[#52525B] mb-1">희망 출생연도 *</label>
                         <input 
                           type="text" 
-                          placeholder="예: 93년생 ~ 99년생"
+                          placeholder="예: 94, 93~99년생, 무관"
                           value={formData.ideal_birth_year}
                           onChange={e => setFormData({...formData, ideal_birth_year: e.target.value})}
                           className="w-full border border-[#D4D4D8] rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#18181B]"
@@ -1090,7 +1136,7 @@ export default function RunMatch() {
                             </div>
                           )}
                           <div className="text-xs text-[#71717A] mt-0.5">
-                            {formData.region} · 페이스 {formData.pace} · {formData.mbti}
+                            {formData.region || '지역 미입력'} · 페이스 {formData.pace || '미입력'} · {formData.mbti || 'MBTI 미입력'}
                           </div>
                         </div>
                       </div>
@@ -1162,7 +1208,7 @@ export default function RunMatch() {
                       </p>
                     </div>
 
-                    {/* 필수 개인정보 및 제3자 제공 동의 체크박스 */}
+                    {/* 필수 개인정보, 제3자 제공 및 인스타그램 업로드 동의 체크박스 */}
                     <div className="p-4 rounded-2xl bg-[#FAF9F6] border border-[#E6E4DD] space-y-2.5">
                       <label className="flex items-start gap-2.5 cursor-pointer text-xs text-[#18181B]">
                         <input
@@ -1185,6 +1231,18 @@ export default function RunMatch() {
                         />
                         <span>
                           <strong>[필수]</strong> 매칭 후보 상대방에게 비공개 프로필 정보 및 등록 사진 제공 동의
+                        </span>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer text-xs text-[#18181B]">
+                        <input
+                          type="checkbox"
+                          checked={agreeInstagram}
+                          onChange={(e) => setAgreeInstagram(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-[#18181B]"
+                        />
+                        <span>
+                          <strong>[필수]</strong> 공식 인스타그램 소개 콘텐츠 노출 동의 (<strong>얼굴은 반드시 모자이크 처리</strong>하여 익명 스펙 위주로 게시)
                         </span>
                       </label>
                     </div>
@@ -1216,9 +1274,9 @@ export default function RunMatch() {
                   <button
                     type="button"
                     onClick={handleFinalSubmit}
-                    disabled={isSubmitting || !agreePrivacy || !agreeThirdParty}
+                    disabled={isSubmitting || !allAgreed}
                     className={`flex-1 py-3.5 text-sm font-bold rounded-xl transition-colors ${
-                      agreePrivacy && agreeThirdParty
+                      allAgreed
                         ? 'bg-[#18181B] hover:bg-neutral-800 text-white'
                         : 'bg-neutral-200 text-neutral-400 cursor-not-allowed'
                     }`}
