@@ -8,7 +8,7 @@ export default function App() {
   return (
     <Router>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<RunMatch />} />
         <Route path="/match" element={<RunMatch />} />
         <Route path="/admin/match" element={<AdminMatch />} />
         
